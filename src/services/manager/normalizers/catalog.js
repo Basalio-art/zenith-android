@@ -19,6 +19,7 @@ export function normalizeCatalog(pageData) {
     endDate: m.endDate || { year: null, month: null, day: null },
     trailer: m.trailer || null,
     nextAiringEpisode: m.nextAiringEpisode || null,
+    relations: m.relations || { edges: [] },
   }));
 
   return {
@@ -44,6 +45,7 @@ export function normalizeMediaItem(m) {
     endDate: m.endDate || { year: null, month: null, day: null },
     trailer: m.trailer || null,
     nextAiringEpisode: m.nextAiringEpisode || null,
+    relations: m.relations || { edges: [] },
   };
 }
 

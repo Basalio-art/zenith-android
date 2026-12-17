@@ -1,4 +1,4 @@
-import style from '../styles/Stream.module.css';
+﻿import style from '../styles/Stream.module.css';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   useContext,
@@ -10,7 +10,11 @@ import {
   useCallback
 } from 'react';
 import { AppContext } from '../App.jsx';
-import { services, ANIVEXA_PROVIDERS } from '../services/manager/index.js';
+import {
+  services,
+  ANIVEXA_PROVIDERS,
+  normalizeMediaItem
+} from '../services/manager/index.js';
 import { MyPlayer } from '../components/Video/Video.jsx';
 import {
   ArrowLeft,
@@ -23,7 +27,9 @@ import {
   Film,
   Volume2,
   MonitorPlay,
-  Clapperboard
+  Clapperboard,
+  ListOrdered,
+  Layers
 } from 'lucide-react';
 
 // Case/whitespace-tolerant title normalization for the meta-title gate.
@@ -102,8 +108,8 @@ function EpisodeThumbnail({ src, number }) {
   );
 }
 
-// Dropdown "providers": providers with ≥1 non-empty audio list whose
-// meta.title equals this anime (english or romaji, normalized) —
+// Dropdown "providers": providers with â‰¥1 non-empty audio list whose
+// meta.title equals this anime (english or romaji, normalized) â€”
 // wrong-series matches never appear. Kept as a pure helper so the list is
 // derived on every render from App's live provider state.
 function getVerifiedProviders(providers, titles) {
@@ -150,6 +156,120 @@ const providerEpCount = (allProviders, name) => {
   return lists.reduce((max, list) => Math.max(max, list.length), 0);
 };
 
+// ---- Related anime ---------------------------------------------------------
+// AniList relation edges arrive as { relationType, node }. Both related
+// sections are ordered chronologically by each title's startDate; titles with
+// no date at all sort last.
+const startDateKey = node => {
+  const year = node?.startDate?.year ?? node?.seasonYear;
+  if (!year) return Number.MAX_SAFE_INTEGER;
+  return (
+    year * 10000 +
+    (node?.startDate?.month ?? 0) * 100 +
+    (node?.startDate?.day ?? 0)
+  );
+};
+
+const sortByStartDate = entries =>
+  [...entries].sort((a, b) => startDateKey(a.node) - startDateKey(b.node));
+
+const formatRelationType = type =>
+  (type || '')
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, char => char.toUpperCase());
+
+const formatRelationTypes = types =>
+  (types || []).map(formatRelationType).join(' / ') || 'Related';
+
+// Split relations into:
+//   continued — PREQUEL/SEQUEL edges in chronological order (watch order)
+//   related   — every other relation in chronological order (NO MANGA:
+//               ANIME-type nodes only, which also drops novels etc.)
+// The current title and duplicate nodes are collapsed into one entry.
+const buildRelationSections = (edges, currentId) => {
+  const byId = new Map();
+
+  for (const edge of edges || []) {
+    const node = edge?.node;
+    if (!node?.id) continue;
+    if (currentId != null && String(node.id) === String(currentId)) continue;
+    if (node.type !== 'ANIME') continue;
+
+    const existing = byId.get(node.id);
+    if (existing) {
+      if (edge.relationType) existing.types.add(edge.relationType);
+    } else {
+      byId.set(node.id, {
+        node,
+        types: new Set(edge.relationType ? [edge.relationType] : [])
+      });
+    }
+  }
+
+  const continued = [];
+  const related = [];
+
+  for (const entry of byId.values()) {
+    if (entry.types.has('PREQUEL') || entry.types.has('SEQUEL')) {
+      continued.push(entry);
+    } else {
+      related.push(entry);
+    }
+  }
+
+  return {
+    continued: sortByStartDate(continued),
+    related: sortByStartDate(related)
+  };
+};
+
+function RelatedAnimeCard({ entry, variant, onSelect }) {
+  const { node } = entry;
+  const title = node.title?.english || node.title?.romaji || 'Untitled';
+  const isContinued = variant === 'continued';
+  const classes = isContinued
+    ? {
+        item: style.orderedItem,
+        image: style.orderedImage,
+        info: style.orderedInfo,
+        title: style.orderedTitle,
+        type: style.orderedType
+      }
+    : {
+        item: style.relatedItem,
+        image: style.relatedImage,
+        info: style.relatedInfo,
+        title: style.relatedTitle,
+        type: style.relatedType
+      };
+  const relationTypes = isContinued
+    ? [...entry.types].filter(t => t === 'PREQUEL' || t === 'SEQUEL')
+    : [...entry.types];
+
+  return (
+    <div className={classes.item} onClick={() => onSelect(node)}>
+      {node.coverImage?.large ? (
+        <img
+          className={classes.image}
+          src={node.coverImage.large}
+          alt={title}
+          loading='lazy'
+          decoding='async'
+        />
+      ) : (
+        <div className={classes.image} />
+      )}
+      <div className={classes.info}>
+        <div className={classes.title}>{title}</div>
+        <div className={classes.type}>
+          {formatRelationTypes(relationTypes)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Stream({
   providers,
   providersLoading,
@@ -163,9 +283,13 @@ function Stream({
     setSelProvider,
     setSelAudio,
     setSelVideoType,
+    setViewAnimeData,
+    setPage,
     navigate,
     handleBack
   } = useContext(AppContext);
+
+  const animeId = anime?.id;
 
   const [descExpanded, setDescExpanded] = useState(false);
   const [isLongSypnosis, setIsLongSypnosis] = useState(false);
@@ -184,6 +308,11 @@ function Stream({
     provider: null,
     audio: null,
     error: null
+  });
+  const [relatedState, setRelatedState] = useState({
+    forId: null,
+    status: 'loading',
+    edges: []
   });
 
   const animeTitleRef = useRef(null);
@@ -215,7 +344,7 @@ function Stream({
   );
 
   // Displayed episode list = the SELECTED provider's longest audio list
-  // (sub/dub can differ; the list changes only when the provider changes —
+  // (sub/dub can differ; the list changes only when the provider changes â€”
   // no global max across providers).
   const selectedProviderEpisodes = useMemo(() => {
     const lists = Object.values(
@@ -223,6 +352,43 @@ function Stream({
     ).filter(list => Array.isArray(list));
     return lists.reduce((a, b) => (b.length > a.length ? b : a), []);
   }, [providers, videoSource.provider]);
+
+  // Related anime state is keyed by id: until the fetch for THIS anime
+  // settles the page shows the loading state, never a previous title's list.
+  const relationMatchesAnime = relatedState.forId === animeId;
+  const relationStatus = relationMatchesAnime ? relatedState.status : 'loading';
+
+  const relationSections = useMemo(
+    () =>
+      buildRelationSections(
+        relationMatchesAnime ? relatedState.edges : [],
+        animeId
+      ),
+    [relationMatchesAnime, relatedState.edges, animeId]
+  );
+  const { continued: continuedRelations, related: relatedRelations } =
+    relationSections;
+
+  const openRelatedAnime = node => {
+    if (!node?.id) return;
+
+    const cover = node.coverImage?.large || '';
+    // Relation nodes carry only a subset of the card fields; normalizing
+    // fills ViewAnime's required defaults, and ViewAnime overlays the full
+    // detail once its own getInfo call resolves.
+    const media = normalizeMediaItem({
+      ...node,
+      status: node.status || 'UNKNOWN',
+      coverImage: {
+        large: cover,
+        extraLarge: cover,
+        color: ''
+      }
+    });
+
+    setViewAnimeData(media);
+    setPage('anime');
+  };
 
   const getEpisodeData = async (PROVIDER, AUDIO, TYPE, EPISODE = 0) => {
     const providerList = availProviders;
@@ -281,7 +447,7 @@ function Stream({
     if (prevData && prevData.every((data, i) => data === newData[i])) return;
     prevEpisodeData.current = newData;
 
-    // Only reset the dropdown lists on a genuine reload — doing this before
+    // Only reset the dropdown lists on a genuine reload â€” doing this before
     // the dedupe guard above emptied the audio/video-type lists whenever the
     // current selection was re-tapped, leaving the dropdowns blank.
     setAvailDropdown(prev => ({ ...prev, audios: [], videoTypes: [] }));
@@ -325,7 +491,7 @@ function Stream({
         src: null,
         error: `Episode ${
           EPISODE + 1
-        } unavailable on ${provider} — try another provider`
+        } unavailable on ${provider} â€” try another provider`
       }));
       return;
     }
@@ -345,7 +511,7 @@ function Stream({
         setVideoSource(prev => ({
           ...prev,
           src: null,
-          error: `No streams found for ${provider} — try another provider`
+          error: `No streams found for ${provider} â€” try another provider`
         }));
         return;
       }
@@ -365,8 +531,8 @@ function Stream({
 
       setAvailDropdown(prev => ({ ...prev, videoTypes: arrList }));
 
-      // Match by trailing type token ("Streamsb hls" → "hls"); plain string
-      // compare — no regex (server names may contain metacharacters).
+      // Match by trailing type token ("Streamsb hls" â†’ "hls"); plain string
+      // compare â€” no regex (server names may contain metacharacters).
       const tokenOf = v => (v || '').split(' ').at(-1);
       const typeToken = tokenOf(TYPE);
       const prevToken = tokenOf(selVideoType);
@@ -406,7 +572,7 @@ function Stream({
       setVideoSource(prev => ({
         ...prev,
         src: null,
-        error: `Failed to load streams (${provider}): ${cls} — try another provider`
+        error: `Failed to load streams (${provider}): ${cls} â€” try another provider`
       }));
     }
   };
@@ -477,7 +643,9 @@ function Stream({
                 {episode.number && `${episode.number}. `}
                 {episode.title}
               </div>
-              <div className={style.description}>{episode.description}</div>
+              {episode.description &&
+                <div className={style.description}>{episode.description}</div>
+              }
             </div>
           </div>
         );
@@ -630,6 +798,33 @@ function Stream({
     getEpisodeData(selProvider, selAudio, selVideoType, episode);
   }, [availProviders.length, videoSource.provider]);
 
+  useEffect(() => {
+    // Related anime come from AniList's detail relations. getInfo is cached
+    // and inflight-deduped, so this reuses ViewAnime's detail request instead
+    // of issuing a second one for the same title.
+    if (animeId == null) return;
+
+    let cancelled = false;
+
+    services.anilist
+      .getInfo(animeId)
+      .then(info => {
+        if (cancelled) return;
+        const edges = Array.isArray(info?.relations?.edges)
+          ? info.relations.edges
+          : [];
+        setRelatedState({ forId: animeId, status: 'ready', edges });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setRelatedState({ forId: animeId, status: 'error', edges: [] });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [animeId]);
+
   return (
     <div className={style.container} ref={containerRef}>
       <motion.div
@@ -678,7 +873,7 @@ function Stream({
                 src: null,
                 error: `Playback failed (${
                   prev.type || prev.kind || 'stream'
-                }) — try another stream`
+                }) â€” try another stream`
               }));
             }}
           />
@@ -784,7 +979,7 @@ function Stream({
                     setDropdownState('video-type');
                   }}
                 >
-                  {type?.split(' ')[0] || '―'}
+                  {type?.split(' ')[0] || 'â€•'}
                   <ChevronDown
                     size={12}
                     className={`${style.chevron} ${
@@ -892,6 +1087,50 @@ function Stream({
                 {renderedEpisode ?? 'No avail episodes change provider'}
               </div>
             </div>
+            
+            {relationStatus === 'loading' && (
+              <div className={style.loading}>
+                Loading related anime . . .
+              </div>
+            )}
+            {relationStatus === 'error' && (
+              <div className={style.error}>Failed to load related anime</div>
+            )}
+            {relationStatus === 'ready' && continuedRelations.length > 0 && (
+              <div className={style.continuedRelation}>
+                <h4 className={style.relatedHeader}>
+                  <ListOrdered size={13} /> WATCH ORDER
+                </h4>
+                <div className={style.orderedGrid}>
+                  {continuedRelations.map(entry => (
+                    <RelatedAnimeCard
+                      key={`continued-${entry.node.id}`}
+                      entry={entry}
+                      variant='continued'
+                      onSelect={openRelatedAnime}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {relationStatus === 'ready' && relatedRelations.length > 0 && (
+              <div className={style.related}>
+                <h4 className={style.relatedHeader}>
+                  <Layers size={13} /> RELATED ANIME
+                </h4>
+                <div className={style.relatedGrid}>
+                  {relatedRelations.map(entry => (
+                    <RelatedAnimeCard
+                      key={`related-${entry.node.id}`}
+                      entry={entry}
+                      variant='related'
+                      onSelect={openRelatedAnime}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

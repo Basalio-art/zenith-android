@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   memo,
-  useCallback
 } from 'react';
 import { AppContext } from '../App.jsx';
 import {
@@ -26,7 +25,6 @@ function ViewAnime({ anime: animeProp, providers }) {
   const {
     setProviders,
     setProvidersLoading,
-    setOpenStream,
     hasInternet,
     setNavigatorOpen,
     setPage,

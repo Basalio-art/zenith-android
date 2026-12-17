@@ -103,14 +103,57 @@ export async function getRecent(page = 1, perPage = 20) {
   }
 }
 
-export async function getInfo(anilistId) {
-  try {
-    const data = await rateLimitedRequest({ id: anilistId }, GQL_INFO);
-    return data?.Media ? normalizeCatalog({ media: [data.Media], pageInfo: { currentPage: 1, perPage: 1, total: 1, hasNextPage: false } })?.results[0] : null;
-  } catch (e) {
-    if (e instanceof ServiceError) throw e;
-    throw new ServiceError('Info failed', { class: ERROR_CLASSES.NETWORK, cause: e });
+// Detail responses are cached so Stream can read `relations` from the same
+// payload ViewAnime already requested (no second AniList call), and re-entering
+// a title paints instantly. Inflight dedupe joins concurrent callers into one
+// request; failures are never cached.
+const INFO_CACHE_TTL = 5 * 60_000;
+const INFO_CACHE_MAX = 100;
+
+const infoCache = new Map();
+const infoInflight = new Map();
+
+function cacheInfoData(key, data) {
+  if (data == null) return;
+  if (!infoCache.has(key) && infoCache.size >= INFO_CACHE_MAX) {
+    const oldest = infoCache.keys().next().value;
+    if (oldest !== undefined) infoCache.delete(oldest);
   }
+  infoCache.set(key, { data, expiresAt: Date.now() + INFO_CACHE_TTL });
+}
+
+export async function getInfo(anilistId) {
+  if (anilistId == null || anilistId === '') return null;
+
+  const key = String(anilistId);
+
+  const cached = infoCache.get(key);
+  if (cached) {
+    if (Date.now() < cached.expiresAt) return cached.data;
+    infoCache.delete(key);
+  }
+
+  const inflight = infoInflight.get(key);
+  if (inflight) return inflight;
+
+  const request = (async () => {
+    try {
+      const data = await rateLimitedRequest({ id: anilistId }, GQL_INFO);
+      const result = data?.Media
+        ? normalizeCatalog({ media: [data.Media], pageInfo: { currentPage: 1, perPage: 1, total: 1, hasNextPage: false } })?.results[0] ?? null
+        : null;
+      cacheInfoData(key, result);
+      return result;
+    } catch (e) {
+      if (e instanceof ServiceError) throw e;
+      throw new ServiceError('Info failed', { class: ERROR_CLASSES.NETWORK, cause: e });
+    } finally {
+      infoInflight.delete(key);
+    }
+  })();
+
+  infoInflight.set(key, request);
+  return request;
 }
 
 export async function getSuggestions(query) {

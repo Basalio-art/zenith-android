@@ -51,6 +51,24 @@ export const MEDIA_CARD_FIELDS = `
   nextAiringEpisode { episode airingAt }
 `;
 
+// Relation node fields. `startDate` drives Stream's chronological ordering
+// of related anime; `type` lets the client gate out MANGA relations.
+export const RELATION_NODE_FIELDS = `
+  id
+  type
+  format
+  status
+  seasonYear
+  startDate { year month day }
+  title {
+    romaji
+    english
+  }
+  coverImage {
+    large
+  }
+`;
+
 // Detail = every card field + ViewAnime stats-only fields (progressive
 // getInfo fetch overlays these over the list item via mergeMedia).
 export const MEDIA_DETAIL_FIELDS = `
@@ -61,4 +79,10 @@ export const MEDIA_DETAIL_FIELDS = `
   trailer { id site thumbnail }
   startDate { year month day }
   endDate { year month day }
+  relations {
+    edges {
+      relationType
+      node { ${RELATION_NODE_FIELDS} }
+    }
+  }
 `;

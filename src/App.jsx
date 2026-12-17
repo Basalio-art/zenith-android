@@ -582,16 +582,16 @@ function App() {
                     y2='282.5'
                     gradientUnits='userSpaceOnUse'
                   >
-                    <stop stop-color='#d426c3' offset='0' />
-                    <stop stop-color='#76baff' offset='1' />
+                    <stop stopColor='#d426c3' offset='0' />
+                    <stop stopColor='#76baff' offset='1' />
                   </linearGradient>
                 </defs>
                 <path
                   d='m260.8 167.77-33.85 96.535m81.715-22.229 45.966-.30793-13.962 40.489-71.94.34921m71.881-73.699-107.12 107.01 119.91-.0798-14.446 41.002-204.68-.11635 148.24-147.81h98.764l14.403-40.926-210.78-.3315-14.37 41.237 75.725.39283'
                   fill='none'
                   stroke='url(#linearGradient5)'
-                  stroke-linecap='round'
-                  stroke-width='14'
+                  strokeLinecap='round'
+                  strokeWidth='14'
                 />
                 <path
                   d='m324.55 234.96-14.369 14.02 8.8424-.11635 14.253-13.962z'
@@ -634,16 +634,16 @@ function App() {
                       y2='282.5'
                       gradientUnits='userSpaceOnUse'
                     >
-                      <stop stop-color='#d426c3' offset='0' />
-                      <stop stop-color='#76baff' offset='1' />
+                      <stop stopColor='#d426c3' offset='0' />
+                      <stop stopColor='#76baff' offset='1' />
                     </linearGradient>
                   </defs>
                   <path
                     d='m260.8 167.77-33.85 96.535m81.715-22.229 45.966-.30793-13.962 40.489-71.94.34921m71.881-73.699-107.12 107.01 119.91-.0798-14.446 41.002-204.68-.11635 148.24-147.81h98.764l14.403-40.926-210.78-.3315-14.37 41.237 75.725.39283'
                     fill='none'
                     stroke='url(#linearGradient5)'
-                    stroke-linecap='round'
-                    stroke-width='14'
+                    strokeLinecap='round'
+                    strokeWidth='14'
                   />
                   <path
                     d='m324.55 234.96-14.369 14.02 8.8424-.11635 14.253-13.962z'

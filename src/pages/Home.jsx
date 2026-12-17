@@ -37,7 +37,7 @@ function Home({ trendingAnime, popularAnime, latestAnime }) {
     let width = (containerWidth - gap) / 2;
 
     if (width >= 200) {
-      const cardCount = Math.round(containerWidth / 150);
+      const cardCount = Math.round(containerWidth / 200);
       const totalGap = (cardCount - 1) * gap;
       const totalSpace = containerWidth - totalGap;
       width = totalSpace / cardCount;
